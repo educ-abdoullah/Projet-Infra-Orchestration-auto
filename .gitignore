@@ -1,0 +1,72 @@
+# Suivi privé
+/SUIVI_PROJET/
+
+# Environnement et identifiants locaux
+.env
+.env.*
+!.env.example
+secrets/
+.secrets/
+credentials/
+credentials.json
+credentials.yml
+credentials.yaml
+credentials.toml
+credentials.ini
+credentials-*.json
+.netrc
+secrets.json
+secrets.yml
+secrets.yaml
+secrets.toml
+*.secret
+*.pass
+*.password
+*.pem
+*.key
+*.p12
+*.pfx
+*.kubeconfig
+
+# Terraform local
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+!.terraform.lock.hcl
+
+# Exécution et données locales
+logs/
+*.log
+*.log.*
+**/data/generated/
+**/data/raw/
+**/data/staging/
+**/data/*.csv
+backups/
+*.dump
+*.pgdump
+*.backup.sql
+*.sql.gz
+
+# Caches et environnements Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+virtualenv/
+.coverage
+
+# Fichiers temporaires
+tmp/
+temp/
+*.tmp
+*.temp
+*.swp
+*.bak
+*~
