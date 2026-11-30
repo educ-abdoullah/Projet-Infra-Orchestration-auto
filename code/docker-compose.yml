@@ -39,6 +39,14 @@ x-airflow: &airflow
     airflow-init:
       condition: service_completed_successfully
 
+x-ventes-etl: &ventes-etl
+  PYTHONPATH: /opt/airflow
+  VENTES_DB_HOST: ${VENTES_DB_HOST}
+  VENTES_DB_PORT: ${VENTES_DB_PORT}
+  VENTES_DB_NAME: ${VENTES_DB_NAME}
+  VENTES_ETL_USER: ${VENTES_ETL_USER}
+  VENTES_ETL_PASSWORD: ${VENTES_ETL_PASSWORD:?Lancer preparer.ps1}
+
 services:
   db-ventes:
     <<: *postgres
@@ -104,14 +112,10 @@ services:
     cpus: 2.0
     mem_limit: 2g
     environment:
-      <<: *airflow-env
-      VENTES_DB_HOST: ${VENTES_DB_HOST}
-      VENTES_DB_PORT: ${VENTES_DB_PORT}
-      VENTES_DB_NAME: ${VENTES_DB_NAME}
-      VENTES_ETL_USER: ${VENTES_ETL_USER}
-      VENTES_ETL_PASSWORD: ${VENTES_ETL_PASSWORD:?Lancer preparer.ps1}
+      <<: [*airflow-env, *ventes-etl]
     volumes:
       - ./airflow/dags:/opt/airflow/dags:ro
+      - ./airflow/pipeline:/opt/airflow/pipeline:ro
       - airflow-logs:/opt/airflow/logs
       - ./data/generated:/opt/airflow/data/input:ro
       - ./data/staging:/opt/airflow/data/staging
@@ -132,6 +136,15 @@ services:
   airflow-dag-processor:
     <<: *airflow
     command: dag-processor
+    environment:
+      <<: [*airflow-env, *ventes-etl]
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - ./airflow/pipeline:/opt/airflow/pipeline:ro
+      - airflow-logs:/opt/airflow/logs
+    networks:
+      - airflow
+      - data
     healthcheck:
       test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
       interval: 15s

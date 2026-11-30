@@ -1,5 +1,7 @@
 # Suivi privé
 /SUIVI_PROJET/
+/docs/
+
 
 # Environnement et identifiants locaux
 .env
