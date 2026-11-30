@@ -1,0 +1,204 @@
+name: ${PROJECT_PREFIX:-ventes}
+
+x-postgres: &postgres
+  image: postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+    interval: 5s
+    timeout: 5s
+    retries: 15
+    start_period: 10s
+
+x-airflow: &airflow
+  image: apache/airflow:3.3.1
+  user: "${AIRFLOW_UID:-50000}:0"
+  restart: unless-stopped
+  environment: &airflow-env
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: "4"
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "4"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Lancer preparer.ps1}
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER}:${AIRFLOW_DB_PASSWORD:?Lancer preparer.ps1}@db-airflow:5432/${AIRFLOW_DB_NAME}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW__API_AUTH__JWT_SECRET:?Lancer preparer.ps1}
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW__API__SECRET_KEY:?Lancer preparer.ps1}
+    AIRFLOW__API_AUTH__JWT_ISSUER: airflow
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags:ro
+    - airflow-logs:/opt/airflow/logs
+  networks:
+    - airflow
+  depends_on: &airflow-depends
+    db-airflow:
+      condition: service_healthy
+    airflow-init:
+      condition: service_completed_successfully
+
+services:
+  db-ventes:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: ${VENTES_DB_NAME}
+      POSTGRES_USER: ${VENTES_DB_ADMIN_USER}
+      POSTGRES_PASSWORD: ${VENTES_DB_ADMIN_PASSWORD:?Lancer preparer.ps1}
+      VENTES_ETL_PASSWORD: ${VENTES_ETL_PASSWORD:?Lancer preparer.ps1}
+      VENTES_API_PASSWORD: ${VENTES_API_PASSWORD:?Lancer preparer.ps1}
+      VENTES_EXPORTER_PASSWORD: ${VENTES_EXPORTER_PASSWORD:?Lancer preparer.ps1}
+    volumes:
+      - pg-ventes:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - data
+
+  db-airflow:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: ${AIRFLOW_DB_NAME}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_ADMIN_PASSWORD:?Lancer preparer.ps1}
+      AIRFLOW_DB_USER: ${AIRFLOW_DB_USER}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?Lancer preparer.ps1}
+    volumes:
+      - pg-airflow:/var/lib/postgresql/data
+      - ./db/airflow:/docker-entrypoint-initdb.d:ro
+    networks:
+      - airflow
+
+  airflow-init:
+    <<: *airflow
+    restart: "no"
+    command: version
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?Lancer preparer.ps1}
+    depends_on:
+      db-airflow:
+        condition: service_healthy
+
+  airflow-apiserver:
+    <<: *airflow
+    command: api-server
+    networks:
+      - airflow
+      - interfaces
+    ports:
+      - "127.0.0.1:${AIRFLOW_HOST_PORT:-18080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 25s
+
+  airflow-scheduler:
+    <<: *airflow
+    command: scheduler
+    cpus: 2.0
+    mem_limit: 2g
+    environment:
+      <<: *airflow-env
+      VENTES_DB_HOST: ${VENTES_DB_HOST}
+      VENTES_DB_PORT: ${VENTES_DB_PORT}
+      VENTES_DB_NAME: ${VENTES_DB_NAME}
+      VENTES_ETL_USER: ${VENTES_ETL_USER}
+      VENTES_ETL_PASSWORD: ${VENTES_ETL_PASSWORD:?Lancer preparer.ps1}
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - airflow-logs:/opt/airflow/logs
+      - ./data/generated:/opt/airflow/data/input:ro
+      - ./data/staging:/opt/airflow/data/staging
+    networks:
+      - airflow
+      - data
+    depends_on:
+      <<: *airflow-depends
+      db-ventes:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 25s
+
+  airflow-dag-processor:
+    <<: *airflow
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 15s
+      timeout: 12s
+      retries: 10
+      start_period: 25s
+
+  api:
+    profiles: [integration]
+    build: ./api
+    environment:
+      VENTES_DB_HOST: ${VENTES_DB_HOST}
+      VENTES_DB_PORT: ${VENTES_DB_PORT}
+      VENTES_DB_NAME: ${VENTES_DB_NAME}
+      VENTES_API_USER: ${VENTES_API_USER}
+      VENTES_API_PASSWORD: ${VENTES_API_PASSWORD:?Lancer preparer.ps1}
+    depends_on:
+      db-ventes:
+        condition: service_healthy
+    networks:
+      - data
+      - monitoring
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    cpus: 0.5
+    mem_limit: 256m
+    restart: unless-stopped
+
+  grafana:
+    profiles: [integration]
+    image: grafana/grafana:13.2.4
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Lancer preparer.ps1}
+    networks:
+      - monitoring
+    volumes:
+      - grafana:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+networks:
+  airflow:
+    internal: true
+  interfaces:
+  data:
+    external: true
+    name: ${PROJECT_PREFIX:-ventes}-data
+  monitoring:
+    external: true
+    name: ${PROJECT_PREFIX:-ventes}-monitoring
+
+volumes:
+  pg-ventes:
+  pg-airflow:
+  airflow-logs:
+  grafana:

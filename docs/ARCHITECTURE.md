@@ -1,6 +1,6 @@
-# Architecture locale proposée
+# Architecture locale
 
-Le cas A est validé. Cette architecture fixe la base de travail du binôme. La validation de l'enseignant reste à confirmer.
+Le cas A et cette architecture ont été confirmés par l'utilisateur pour la mise en œuvre du LOT 1.
 
 ## Services et propriété
 
@@ -35,7 +35,7 @@ Les ports hôte sont liés à 127.0.0.1. Docker Desktop utilise les conteneurs L
 | Supervision | prom/prometheus:v3.15.0, prometheuscommunity/postgres-exporter:v0.20.1, grafana/grafana:13.2.4 |
 | Outils hôte | Terraform 1.16.6 et provider kreuzwerker/docker 4.6.0, Docker Compose v5.0.1, Python 3.12 |
 
-Le LOT 1 inclut la vérification de démarrage et le verrouillage du provider. L'essai SQL du LOT 0 a exercé uniquement l'image PostgreSQL.
+Le LOT 1 a vérifié le démarrage de PostgreSQL, Airflow et de la collecte provisoire. Le provider Docker est verrouillé en 4.6.0. Flask, Grafana et les règles définitives s'intègrent au LOT 3.
 
 ## Flux, secrets et permissions
 
@@ -52,6 +52,6 @@ flowchart LR
     DB -->|"pg_dump"| DUMP["Dump local"]
 ~~~
 
-Les secrets vivent dans code/.env, avec modèle vide. Les services reçoivent les variables nécessaires à leur rôle. Le futur script de préparation dérive le fichier code/.secrets/postgres_exporter.pass pour le montage en lecture seule dans le conteneur Terraform. Le HCL reçoit le chemin, et Compose ne gère pas ce conteneur. Les accès SQL et les mappings d'environnement sont détaillés dans le [contrat](CONTRAT_TECHNIQUE.md). HTTPS, haute disponibilité et reprise hors poste sortent du périmètre de cette plateforme locale.
+Les secrets vivent dans code/.env, avec modèle vide. Les services reçoivent les variables nécessaires à leur rôle. Le script de préparation dérive le fichier code/.secrets/postgres_exporter.pass pour le montage en lecture seule dans le conteneur Terraform. Le HCL reçoit le chemin, et Compose ne gère pas ce conteneur. Les accès SQL et les mappings d'environnement sont détaillés dans le [contrat](CONTRAT_TECHNIQUE.md). Les commandes de démarrage figurent dans le [README](../code/README.md).
 
 Références de mise en œuvre : J1 §§1–6, J2 §§1–4, J3 §§2–5 et 8, J4 partie A §§1–7. [Airflow 3.3.1](https://airflow.apache.org/docs/apache-airflow/3.3.1/administration-and-deployment/production-deployment.html) · [PostgreSQL 16, privilèges](https://www.postgresql.org/docs/16/ddl-priv.html)

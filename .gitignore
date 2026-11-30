@@ -65,6 +65,8 @@ virtualenv/
 # Fichiers temporaires
 tmp/
 temp/
+.runtime/
+/code/airflow/dags/lot1_smoke.py
 *.tmp
 *.temp
 *.swp
